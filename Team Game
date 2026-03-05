@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Guess the Picture</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+    body { margin: 0; background: #0b1220; color: #eaf0ff; }
+    .wrap { max-width: 900px; margin: 0 auto; padding: 18px; }
+    .card {
+      background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.10);
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    header { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    .title { font-size: 18px; font-weight: 700; letter-spacing: 0.2px; }
+    .meta { display: flex; gap: 12px; font-size: 14px; opacity: 0.9; }
+    .imgbox {
+      display: grid;
+      place-items: center;
+      background: rgba(255,255,255,0.04);
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(255,255,255,0.08);
+      min-height: 220px;
+    }
+    img {
+      width: 100%;
+      max-height: 420px;
+      object-fit: cover;
+      display: block;
+    }
+    .controls { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    button {
+      border: 0;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.12);
+      color: #eaf0ff;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: rgba(255,255,255,0.18); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+    .choice {
+      text-align: left;
+      padding: 12px;
+      border-radius: 14px;
+      border: 1px solid rgba(255,255,255,0.10);
+      background: rgba(255,255,255,0.06);
+    }
+    .choice.correct { border-color: rgba(72, 255, 167, 0.55); background: rgba(72, 255, 167, 0.12); }
+    .choice.wrong { border-color: rgba(255, 90, 90, 0.55); background: rgba(255, 90, 90, 0.12); }
+    .hint {
+      margin-top: 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      border: 1px dashed rgba(255,255,255,0.22);
+      background: rgba(255,255,255,0.04);
+      display: none;
+    }
+    .msg { margin-top: 12px; font-weight: 700; }
+    .footer { margin-top: 14px; font-size: 12px; opacity: 0.8; }
+    @media (max-width: 560px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <div class="title">Guess the Picture 🎯</div>
+        <div class="meta">
+          <div>Score: <span id="score">0</span></div>
+          <div>Q: <span id="qnum">1</span>/<span id="qtotal">0</span></div>
+        </div>
+      </header>
+
+      <div class="imgbox">
+        <img id="quizImg" alt="Guess this" />
+      </div>
+
+      <div class="controls">
+        <button id="hintBtn">Show hint</button>
+        <button id="nextBtn" disabled>Next</button>
+        <button id="shuffleBtn">Shuffle questions</button>
+        <button id="resetBtn">Reset score</button>
+      </div>
+
+      <div id="hint" class="hint"></div>
+      <div id="msg" class="msg"></div>
+
+      <div class="grid" id="choices"></div>
+
+      <div class="footer">
+        Tip: Use images you have the rights to use (e.g., your own, or Wikimedia Commons / Unsplash).
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ✅ Add your own questions here.
+    // Each question needs: imageUrl, hint, correct, and 3 wrong options.
+    // IMPORTANT: Use image URLs that allow public sharing (and ideally are licensed for reuse).
+    const QUESTIONS = [
+      {
+        imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3a/Taj-Mahal.jpg/1024px-Taj-Mahal.jpg",
+        hint: "A UNESCO World Heritage site in Agra, India.",
+        correct: "Taj Mahal",
+        wrong: ["Qutub Minar", "Hawa Mahal", "Charminar"]
+      },
+      {
+        imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e1/Great_Wall_of_China_July_2006.JPG/1024px-Great_Wall_of_China_July_2006.JPG",
+        hint: "A massive fortification stretching across northern China.",
+        correct: "Great Wall of China",
+        wrong: ["Machu Picchu", "Colosseum", "Petra"]
+      },
+      {
+        imageUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/a/a1/Statue_of_Liberty_7.jpg/1024px-Statue_of_Liberty_7.jpg",
+        hint: "A gift from France, located in New York Harbor.",
+        correct: "Statue of Liberty",
+        wrong: ["Christ the Redeemer", "Eiffel Tower", "Big Ben"]
+      }
+    ];
+
+    // --- Game state ---
+    let deck = [];
+    let index = 0;
+    let score = 0;
+    let locked = false;
+
+    const elImg = document.getElementById("quizImg");
+    const elChoices = document.getElementById("choices");
+    const elHint = document.getElementById("hint");
+    const elHintBtn = document.getElementById("hintBtn");
+    const elNextBtn = document.getElementById("nextBtn");
+    const elShuffleBtn = document.getElementById("shuffleBtn");
+    const elResetBtn = document.getElementById("resetBtn");
+    const elMsg = document.getElementById("msg");
+    const elScore = document.getElementById("score");
+    const elQnum = document.getElementById("qnum");
+    const elQtotal = document.getElementById("qtotal");
+
+    function shuffle(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function buildDeck() {
+      deck = QUESTIONS.map((q, id) => ({...q, id}));
+      shuffle(deck);
+      index = 0;
+      elQtotal.textContent = deck.length.toString();
+    }
+
+    function renderQuestion() {
+      locked = false;
+      elMsg.textContent = "";
+      elHint.style.display = "none";
+      elHintBtn.textContent = "Show hint";
+      elNextBtn.disabled = true;
+
+      const q = deck[index];
+      elQnum.textContent = (index + 1).toString();
+
+      // image load with fallback
+      elImg.src = q.imageUrl;
+      elImg.onerror = () => {
+        elImg.alt = "Image failed to load. Check the image URL.";
+        elMsg.textContent = "⚠️ Image failed to load. Please check the image URL in QUESTIONS.";
+      };
+
+      elHint.textContent = "Hint: " + q.hint;
+
+      const options = shuffle([q.correct, ...q.wrong].slice(0, 4));
+
+      elChoices.innerHTML = "";
+      options.forEach(opt => {
+        const btn = document.createElement("button");
+        btn.className = "choice";
+        btn.textContent = opt;
+        btn.onclick = () => onPick(opt, btn);
+        elChoices.appendChild(btn);
+      });
+    }
+
+    function onPick(option, btnEl) {
+      if (locked) return;
+      locked = true;
+
+      const q = deck[index];
+      const buttons = Array.from(document.querySelectorAll(".choice"));
+
+      // reveal correct/wrong
+      buttons.forEach(b => {
+        if (b.textContent === q.correct) b.classList.add("correct");
+      });
+
+      if (option === q.correct) {
+        score += 1;
+        elScore.textContent = score.toString();
+        elMsg.textContent = "✅ Correct!";
+      } else {
+        btnEl.classList.add("wrong");
+        elMsg.textContent = "❌ Not quite. Correct answer: " + q.correct;
+      }
+
+      elNextBtn.disabled = false;
+    }
+
+    function nextQuestion() {
+      index += 1;
+      if (index >= deck.length) {
+        elMsg.textContent = `🏁 Finished! Final score: ${score}/${deck.length}. Hit Shuffle or Reset to play again.`;
+        elChoices.innerHTML = "";
+        elHint.style.display = "none";
+        elNextBtn.disabled = true;
+        return;
+      }
+      renderQuestion();
+    }
+
+    elHintBtn.addEventListener("click", () => {
+      const show = elHint.style.display !== "block";
+      elHint.style.display = show ? "block" : "none";
+      elHintBtn.textContent = show ? "Hide hint" : "Show hint";
+    });
+
+    elNextBtn.addEventListener("click", nextQuestion);
+
+    elShuffleBtn.addEventListener("click", () => {
+      buildDeck();
+      renderQuestion();
+    });
+
+    elResetBtn.addEventListener("click", () => {
+      score = 0;
+      elScore.textContent = "0";
+      buildDeck();
+      renderQuestion();
+    });
+
+    // init
+    buildDeck();
+    renderQuestion();
+  </script>
+</body>
+</html>
